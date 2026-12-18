@@ -20,8 +20,9 @@ module core_top import rv32i_pkg::*; (
   logic        redirect_ex;
   logic [31:0] redirect_pc_ex;
 
-  assign redirect_ex    = jump_taken_ex | branch_taken_ex;
-  assign redirect_pc_ex = jump_taken_ex ? jump_target_ex : branch_target_ex;
+  logic        pred_taken_if;
+  logic [31:0] pred_target_if;
+  logic        mispredict_ex;
 
   if_stage if_stage_inst (
       .clk           (clk),
@@ -29,6 +30,8 @@ module core_top import rv32i_pkg::*; (
       .stall         (stall_if),
       .pc_sel_jump   (redirect_ex),
       .pc_jump_target(redirect_pc_ex),
+      .pred_taken    (pred_taken_if),
+      .pred_target   (pred_target_if),
       .pc_out        (if_pc),
       .instr_out     (if_instr)
   );
@@ -36,12 +39,16 @@ module core_top import rv32i_pkg::*; (
   // ============== IF/ID register ==============
   logic        ifid_valid_q;
   logic [31:0] ifid_pc_q, ifid_instr_q;
+  logic        ifid_pred_taken_q;
+  logic [31:0] ifid_pred_target_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       ifid_valid_q <= 1'b0;
       ifid_pc_q    <= 32'd0;
       ifid_instr_q <= 32'h0000_0013; // NOP
+      ifid_pred_taken_q  <= 1'b0;
+      ifid_pred_target_q <= 32'd0;
     end else if (redirect_ex) begin
       ifid_valid_q <= 1'b0;
       ifid_pc_q    <= 32'd0;
@@ -50,6 +57,8 @@ module core_top import rv32i_pkg::*; (
       ifid_valid_q <= 1'b1;
       ifid_pc_q    <= if_pc;
       ifid_instr_q <= if_instr;
+      ifid_pred_taken_q  <= pred_taken_if;
+      ifid_pred_target_q <= pred_target_if;
     end
   end
 
@@ -82,6 +91,8 @@ module core_top import rv32i_pkg::*; (
   logic [31:0] idex_pc_q, idex_rs1_q, idex_rs2_q, idex_imm_q;
   logic [4:0]  idex_rs1_addr_q, idex_rs2_addr_q, idex_rd_addr_q;
   ctrl_t       idex_ctrl_q;
+  logic        idex_pred_taken_q;
+  logic [31:0] idex_pred_target_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -108,6 +119,8 @@ module core_top import rv32i_pkg::*; (
       idex_valid_q    <= ifid_valid_q;
       idex_ctrl_q     <= ifid_valid_q ? id_ctrl : '0;
       idex_pc_q       <= ifid_pc_q;
+      idex_pred_taken_q  <= ifid_pred_taken_q;
+      idex_pred_target_q <= ifid_pred_target_q;
       idex_rs1_q      <= id_rs1_data;
       idex_rs2_q      <= id_rs2_data;
       idex_imm_q      <= id_imm;
@@ -143,6 +156,59 @@ module core_top import rv32i_pkg::*; (
       .branch_taken  (branch_taken_ex),
       .branch_target (branch_target_ex)
   );
+
+`ifdef STATIC_PRED
+  localparam bit STATIC_PRED_P = 1'b1;
+`else
+  localparam bit STATIC_PRED_P = 1'b0;
+`endif
+
+  logic br_valid_ex;
+  assign br_valid_ex = idex_valid_q && idex_ctrl_q.is_branch;
+
+  branch_predictor #(.ENTRIES(64), .STATIC(STATIC_PRED_P)) bp_inst (
+      .clk          (clk),
+      .rst_n        (rst_n),
+      .fetch_pc     (if_pc),
+      .pred_taken   (pred_taken_if),
+      .pred_target  (pred_target_if),
+      .update_en    (br_valid_ex),
+      .update_pc    (idex_pc_q),
+      .update_taken (branch_taken_ex),
+      .update_target(branch_target_ex)
+  );
+
+  // Wrong if direction differs, or taken with a wrong target
+  assign mispredict_ex = br_valid_ex &&
+                         ((branch_taken_ex != idex_pred_taken_q) ||
+                          (branch_taken_ex && (idex_pred_target_q != branch_target_ex)));
+
+  assign redirect_ex    = jump_taken_ex | mispredict_ex;
+  assign redirect_pc_ex = jump_taken_ex   ? jump_target_ex :
+                          branch_taken_ex ? branch_target_ex :
+                                            (idex_pc_q + 32'd4);
+
+`ifndef SYNTHESIS
+  int perf_cycles, perf_retired, perf_branches, perf_taken, perf_mispred;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      perf_cycles <= 0; perf_retired <= 0;
+      perf_branches <= 0; perf_taken <= 0; perf_mispred <= 0;
+    end else begin
+      perf_cycles <= perf_cycles + 1;
+      if (memwb_valid_q) perf_retired <= perf_retired + 1;
+      if (br_valid_ex) begin
+        perf_branches <= perf_branches + 1;
+        if (branch_taken_ex) perf_taken <= perf_taken + 1;
+        if (mispredict_ex)   perf_mispred <= perf_mispred + 1;
+      end
+    end
+  end
+  final begin
+    $display("PERF cycles=%0d retired=%0d branches=%0d taken=%0d mispredicts=%0d",
+             perf_cycles, perf_retired, perf_branches, perf_taken, perf_mispred);
+  end
+`endif
 
   // ============== EX/MEM register ==============
   logic        exmem_valid_q;
