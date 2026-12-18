@@ -390,4 +390,110 @@ module core_top import rv32i_pkg::*; (
   end
 `endif
 
+
+  // ================= Bonus: branch assertions & coverage =================
+`ifndef SYNTHESIS
+  // Snapshot of BHT counter for the branch being updated (previous-cycle view)
+  logic [1:0] bht_before_q;
+  logic       upd_en_q, upd_taken_q;
+  logic [5:0] upd_idx_q;
+  logic [1:0] bht_snap [64];
+  logic       prev_redirect_q;
+  logic       exmem_wrongpath_q;
+
+  // coverage counters
+  int cov_br_type_taken   [8];
+  int cov_br_type_ntaken  [8];
+  int cov_bht_state       [4];
+  int cov_bht_trans       [4][4];
+  int cov_btb_hit, cov_btb_miss;
+  int cov_pred_correct, cov_pred_wrong;
+
+  logic [5:0] cur_idx;
+  assign cur_idx = idex_pc_q[7:2];
+
+  logic btb_hit_ex;
+  assign btb_hit_ex = bp_inst.btb_valid[cur_idx] &&
+                      (bp_inst.btb_tag[cur_idx] == idex_pc_q[31:8]);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      upd_en_q <= 1'b0; upd_taken_q <= 1'b0; upd_idx_q <= '0; bht_before_q <= 2'b01;
+      prev_redirect_q <= 1'b0;
+      cov_btb_hit <= 0; cov_btb_miss <= 0; cov_pred_correct <= 0; cov_pred_wrong <= 0;
+      for (int i = 0; i < 8; i++) begin cov_br_type_taken[i] <= 0; cov_br_type_ntaken[i] <= 0; end
+      for (int i = 0; i < 4; i++) begin
+        cov_bht_state[i] <= 0;
+        for (int j = 0; j < 4; j++) cov_bht_trans[i][j] <= 0;
+      end
+    end else begin
+      prev_redirect_q <= redirect_ex;
+
+      // Remember what the BHT looked like when the update is issued
+      upd_en_q      <= br_valid_ex;
+      upd_taken_q   <= branch_taken_ex;
+      upd_idx_q     <= cur_idx;
+      bht_before_q  <= bp_inst.bht[cur_idx];
+
+      // B1: BHT is a 2-bit saturating counter (one step, saturating)
+      if (upd_en_q) begin
+        assert (bp_inst.bht[upd_idx_q] ==
+                  (upd_taken_q ? ((bht_before_q == 2'b11) ? 2'b11 : bht_before_q + 2'd1)
+                               : ((bht_before_q == 2'b00) ? 2'b00 : bht_before_q - 2'd1)))
+          else $error("B1: BHT transition wrong (before=%0d taken=%0d after=%0d)",
+                      bht_before_q, upd_taken_q, bp_inst.bht[upd_idx_q]);
+      end
+
+      // B2: a mispredict always redirects; a correct prediction never does (for branches)
+      assert (!mispredict_ex || redirect_ex)
+        else $error("B2: mispredict without redirect");
+      assert (!(br_valid_ex && !mispredict_ex && !jump_taken_ex) || !redirect_ex)
+        else $error("B2: redirect on correctly predicted branch");
+
+      // B3: redirect target is the correct next PC
+      assert (!mispredict_ex || jump_taken_ex ||
+              redirect_pc_ex == (branch_taken_ex ? branch_target_ex : idex_pc_q + 32'd4))
+        else $error("B3: wrong redirect PC after mispredict");
+
+      // B4: the cycle after a redirect, the EX stage must hold a bubble (no wrong-path in EX)
+      assert (!prev_redirect_q || !idex_valid_q)
+        else $error("B4: wrong-path instruction reached EX after redirect");
+
+      // B5: branches never write a register
+      assert (!(idex_valid_q && idex_ctrl_q.is_branch) || !idex_ctrl_q.reg_write)
+        else $error("B5: branch has reg_write set");
+
+      // ---- coverage ----
+      if (br_valid_ex) begin
+        if (branch_taken_ex) cov_br_type_taken[idex_ctrl_q.branch_funct3]  <= cov_br_type_taken[idex_ctrl_q.branch_funct3] + 1;
+        else                 cov_br_type_ntaken[idex_ctrl_q.branch_funct3] <= cov_br_type_ntaken[idex_ctrl_q.branch_funct3] + 1;
+        cov_bht_state[bp_inst.bht[cur_idx]] <= cov_bht_state[bp_inst.bht[cur_idx]] + 1;
+        if (btb_hit_ex) cov_btb_hit  <= cov_btb_hit + 1;
+        else            cov_btb_miss <= cov_btb_miss + 1;
+        if (mispredict_ex) cov_pred_wrong   <= cov_pred_wrong + 1;
+        else               cov_pred_correct <= cov_pred_correct + 1;
+      end
+      if (upd_en_q)
+        cov_bht_trans[bht_before_q][bp_inst.bht[upd_idx_q]] <=
+          cov_bht_trans[bht_before_q][bp_inst.bht[upd_idx_q]] + 1;
+    end
+  end
+
+  final begin
+    $display("COVERAGE_BR taken:  beq=%0d bne=%0d blt=%0d bge=%0d bltu=%0d bgeu=%0d",
+             cov_br_type_taken[0], cov_br_type_taken[1], cov_br_type_taken[4],
+             cov_br_type_taken[5], cov_br_type_taken[6], cov_br_type_taken[7]);
+    $display("COVERAGE_BR ntaken: beq=%0d bne=%0d blt=%0d bge=%0d bltu=%0d bgeu=%0d",
+             cov_br_type_ntaken[0], cov_br_type_ntaken[1], cov_br_type_ntaken[4],
+             cov_br_type_ntaken[5], cov_br_type_ntaken[6], cov_br_type_ntaken[7]);
+    $display("COVERAGE_BHT states: SNT=%0d WNT=%0d WT=%0d ST=%0d",
+             cov_bht_state[0], cov_bht_state[1], cov_bht_state[2], cov_bht_state[3]);
+    $display("COVERAGE_BHT trans: 00>01=%0d 01>00=%0d 01>10=%0d 10>01=%0d 10>11=%0d 11>10=%0d 00>00=%0d 11>11=%0d",
+             cov_bht_trans[0][1], cov_bht_trans[1][0], cov_bht_trans[1][2], cov_bht_trans[2][1],
+             cov_bht_trans[2][3], cov_bht_trans[3][2], cov_bht_trans[0][0], cov_bht_trans[3][3]);
+    $display("COVERAGE_BTB hit=%0d miss=%0d  PRED correct=%0d wrong=%0d",
+             cov_btb_hit, cov_btb_miss, cov_pred_correct, cov_pred_wrong);
+  end
+`endif
+
 endmodule : core_top
