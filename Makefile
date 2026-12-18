@@ -30,7 +30,7 @@ RTL_SRCS = rtl/rv32i_pkg.sv \
 TB_SRCS  = tb/tb_core.sv
 
 # Verilator 5 flags
-VFLAGS = --binary --timing --trace --assert -Wall \
+VFLAGS = $(EXTRA_VFLAGS) --binary --timing --trace --assert -Wall \
          --timescale 1ns/1ps \
          -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
          --top-module $(TOP_MODULE) \
