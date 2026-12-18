@@ -231,4 +231,88 @@ module core_top import rv32i_pkg::*; (
       .bubble_ex      (bubble_ex)
   );
 
+  // ================= Bonus: hazard assertions & coverage =================
+`ifndef SYNTHESIS
+  logic prev_stall_q;
+  int   cov_fwd_a_exmem, cov_fwd_a_memwb, cov_fwd_b_exmem, cov_fwd_b_memwb;
+  int   cov_loaduse_stall, cov_priority_both, cov_x0_src;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      prev_stall_q      <= 1'b0;
+      cov_fwd_a_exmem   <= 0;
+      cov_fwd_a_memwb   <= 0;
+      cov_fwd_b_exmem   <= 0;
+      cov_fwd_b_memwb   <= 0;
+      cov_loaduse_stall <= 0;
+      cov_priority_both <= 0;
+      cov_x0_src        <= 0;
+    end else begin
+      prev_stall_q <= stall_if;
+
+      // A1: x0 always reads as zero
+      assert (id_rs1_addr != 5'd0 || id_rs1_data == 32'd0)
+        else $error("A1: rs1 read of x0 is non-zero");
+      assert (id_rs2_addr != 5'd0 || id_rs2_data == 32'd0)
+        else $error("A1: rs2 read of x0 is non-zero");
+
+      // A2: never forward for x0
+      assert (fwd_a_sel == 2'b00 || idex_rs1_addr_q != 5'd0)
+        else $error("A2: forwarding selected for x0 on A");
+      assert (fwd_b_sel == 2'b00 || idex_rs2_addr_q != 5'd0)
+        else $error("A2: forwarding selected for x0 on B");
+
+      // A3: forward only from a valid, register-writing, matching producer
+      assert (fwd_a_sel != 2'b01 || (exmem_valid_q && exmem_ctrl_q.reg_write &&
+                                     exmem_rd_addr_q == idex_rs1_addr_q))
+        else $error("A3: bad EX/MEM forward on A");
+      assert (fwd_a_sel != 2'b10 || (memwb_valid_q && memwb_ctrl_q.reg_write &&
+                                     memwb_rd_addr_q == idex_rs1_addr_q))
+        else $error("A3: bad MEM/WB forward on A");
+      assert (fwd_b_sel != 2'b01 || (exmem_valid_q && exmem_ctrl_q.reg_write &&
+                                     exmem_rd_addr_q == idex_rs2_addr_q))
+        else $error("A3: bad EX/MEM forward on B");
+      assert (fwd_b_sel != 2'b10 || (memwb_valid_q && memwb_ctrl_q.reg_write &&
+                                     memwb_rd_addr_q == idex_rs2_addr_q))
+        else $error("A3: bad MEM/WB forward on B");
+
+      // A4: EX/MEM has priority over MEM/WB
+      assert (!(exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0 &&
+                exmem_rd_addr_q == idex_rs1_addr_q) || fwd_a_sel == 2'b01)
+        else $error("A4: priority violated on A");
+      assert (!(exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0 &&
+                exmem_rd_addr_q == idex_rs2_addr_q) || fwd_b_sel == 2'b01)
+        else $error("A4: priority violated on B");
+
+      // A5: load-use stall lasts exactly one cycle
+      assert (!(prev_stall_q && stall_if))
+        else $error("A5: stall lasted more than 1 cycle");
+
+      // A6: stall, hold and bubble always move together
+      assert (stall_if == stall_id && stall_id == bubble_ex)
+        else $error("A6: stall_if/stall_id/bubble_ex mismatch");
+
+      // Coverage counters
+      if (fwd_a_sel == 2'b01) cov_fwd_a_exmem   <= cov_fwd_a_exmem + 1;
+      if (fwd_a_sel == 2'b10) cov_fwd_a_memwb   <= cov_fwd_a_memwb + 1;
+      if (fwd_b_sel == 2'b01) cov_fwd_b_exmem   <= cov_fwd_b_exmem + 1;
+      if (fwd_b_sel == 2'b10) cov_fwd_b_memwb   <= cov_fwd_b_memwb + 1;
+      if (stall_if)           cov_loaduse_stall <= cov_loaduse_stall + 1;
+      if (exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0 &&
+          memwb_valid_q && memwb_ctrl_q.reg_write && memwb_rd_addr_q == exmem_rd_addr_q &&
+          exmem_rd_addr_q == idex_rs1_addr_q)
+        cov_priority_both <= cov_priority_both + 1;
+      if (idex_rs1_addr_q == 5'd0 || idex_rs2_addr_q == 5'd0)
+        cov_x0_src <= cov_x0_src + 1;
+    end
+  end
+
+  final begin
+    $display("COVERAGE fwd_a_exmem=%0d fwd_a_memwb=%0d fwd_b_exmem=%0d fwd_b_memwb=%0d",
+             cov_fwd_a_exmem, cov_fwd_a_memwb, cov_fwd_b_exmem, cov_fwd_b_memwb);
+    $display("COVERAGE loaduse_stall=%0d priority_both_match=%0d x0_as_source=%0d",
+             cov_loaduse_stall, cov_priority_both, cov_x0_src);
+  end
+`endif
+
 endmodule : core_top
