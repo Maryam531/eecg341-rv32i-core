@@ -42,7 +42,7 @@ t_bgeu:
     bgeu x1, x3, bad1         # not taken
     addi x10, x10, 1
 
-    sw   x10, 8(x0)           # expect x10 = 12
+    sw   x10, 8(x0)           # expect x10 = 6
     ebreak
 bad1:
     addi x10, x0, -1
