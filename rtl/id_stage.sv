@@ -182,9 +182,20 @@ module id_stage import rv32i_pkg::*; (
         end
       end
 
+      7'b1100011: begin // Branches: BEQ/BNE/BLT/BGE/BLTU/BGEU
+        if (funct3 == 3'b000 || funct3 == 3'b001 || funct3 == 3'b100 ||
+            funct3 == 3'b101 || funct3 == 3'b110 || funct3 == 3'b111) begin
+          ctrl.is_branch     = 1'b1;
+          ctrl.branch_funct3 = funct3;
+          ctrl.opa_sel       = OP_A_RS1;
+          ctrl.opb_sel       = OP_B_RS2;
+          imm = imm_b;
+        end else begin
+          ctrl.illegal = 1'b1;
+        end
+      end
+
       default: begin
-        // Phase 2: Add 7'b1100011 (Branches: BEQ/BNE/BLT/BGE/BLTU/BGEU)
-        // using imm_b, ctrl.is_branch = 1'b1, and ctrl.branch_funct3 = funct3.
         ctrl.illegal = 1'b1;
       end
     endcase

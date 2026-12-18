@@ -15,13 +15,20 @@ module core_top import rv32i_pkg::*; (
   logic        stall_if, stall_id, bubble_ex;
   logic        jump_taken_ex;
   logic [31:0] jump_target_ex;
+  logic        branch_taken_ex;
+  logic [31:0] branch_target_ex;
+  logic        redirect_ex;
+  logic [31:0] redirect_pc_ex;
+
+  assign redirect_ex    = jump_taken_ex | branch_taken_ex;
+  assign redirect_pc_ex = jump_taken_ex ? jump_target_ex : branch_target_ex;
 
   if_stage if_stage_inst (
       .clk           (clk),
       .rst_n         (rst_n),
       .stall         (stall_if),
-      .pc_sel_jump   (jump_taken_ex),
-      .pc_jump_target(jump_target_ex),
+      .pc_sel_jump   (redirect_ex),
+      .pc_jump_target(redirect_pc_ex),
       .pc_out        (if_pc),
       .instr_out     (if_instr)
   );
@@ -35,7 +42,7 @@ module core_top import rv32i_pkg::*; (
       ifid_valid_q <= 1'b0;
       ifid_pc_q    <= 32'd0;
       ifid_instr_q <= 32'h0000_0013; // NOP
-    end else if (jump_taken_ex) begin
+    end else if (redirect_ex) begin
       ifid_valid_q <= 1'b0;
       ifid_pc_q    <= 32'd0;
       ifid_instr_q <= 32'h0000_0013;
@@ -87,7 +94,7 @@ module core_top import rv32i_pkg::*; (
       idex_rs1_addr_q <= 5'd0;
       idex_rs2_addr_q <= 5'd0;
       idex_rd_addr_q  <= 5'd0;
-    end else if (jump_taken_ex || bubble_ex) begin
+    end else if (redirect_ex || bubble_ex) begin
       idex_valid_q    <= 1'b0;
       idex_ctrl_q     <= '0;
       idex_pc_q       <= 32'd0;
@@ -132,7 +139,9 @@ module core_top import rv32i_pkg::*; (
       .alu_result    (ex_alu_result),
       .store_data    (ex_store_data),
       .jump_target   (jump_target_ex),
-      .jump_taken    (jump_taken_ex)
+      .jump_taken    (jump_taken_ex),
+      .branch_taken  (branch_taken_ex),
+      .branch_target (branch_target_ex)
   );
 
   // ============== EX/MEM register ==============
