@@ -563,7 +563,7 @@ module core_top import rv32i_pkg::*; (
       if (fwd_a_sel == 2'b10) cov_fwd_a_memwb   <= cov_fwd_a_memwb + 1;
       if (fwd_b_sel == 2'b01) cov_fwd_b_exmem   <= cov_fwd_b_exmem + 1;
       if (fwd_b_sel == 2'b10) cov_fwd_b_memwb   <= cov_fwd_b_memwb + 1;
-      if (hazard_stall_if)    cov_loaduse_stall <= cov_loaduse_stall + 1;
+      if (stall_if)    cov_loaduse_stall <= cov_loaduse_stall + 1;
       if (exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0 &&
           memwb_valid_q && memwb_ctrl_q.reg_write && memwb_rd_addr_q == exmem_rd_addr_q &&
           exmem_rd_addr_q == idex_rs1_addr_q)
