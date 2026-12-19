@@ -1,0 +1,21 @@
+== branch_all
+PERF cycles=40 retired=24 branches=12 taken=6 mispredicts=6
+COVERAGE_BR taken:  beq=1 bne=1 blt=1 bge=1 bltu=1 bgeu=1
+COVERAGE_BR ntaken: beq=1 bne=1 blt=1 bge=1 bltu=1 bgeu=1
+COVERAGE_BHT states: SNT=0 WNT=12 WT=0 ST=0
+COVERAGE_BHT trans: 00>01=0 01>00=6 01>10=6 10>01=0 10>11=0 11>10=0 00>00=0 11>11=0
+COVERAGE_BTB hit=0 miss=12  PRED correct=6 wrong=6
+== branch_bht
+PERF cycles=97 retired=71 branches=40 taken=21 mispredicts=11
+COVERAGE_BR taken:  beq=0 bne=14 blt=4 bge=3 bltu=0 bgeu=0
+COVERAGE_BR ntaken: beq=0 bne=8 blt=7 bge=4 bltu=0 bgeu=0
+COVERAGE_BHT states: SNT=12 WNT=8 WT=6 ST=14
+COVERAGE_BHT trans: 00>01=2 01>00=4 01>10=4 10>01=2 10>11=4 11>10=3 00>00=10 11>11=11
+COVERAGE_BTB hit=28 miss=12  PRED correct=29 wrong=11
+== branch_perf
+PERF cycles=303 retired=277 branches=88 taken=79 mispredicts=11
+COVERAGE_BR taken:  beq=0 bne=79 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BR ntaken: beq=0 bne=9 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BHT states: SNT=0 WNT=2 WT=9 ST=77
+COVERAGE_BHT trans: 00>01=0 01>00=0 01>10=2 10>01=0 10>11=9 11>10=9 00>00=0 11>11=68
+COVERAGE_BTB hit=86 miss=2  PRED correct=77 wrong=11
