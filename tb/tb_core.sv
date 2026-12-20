@@ -98,4 +98,12 @@ module tb_core;
     end
   end
 
+  // Coverage database (build flag --coverage): older 5.0x --binary mains never write it,
+  // so write it here. The file is always "coverage.dat" in the working directory (newer
+  // versions write the same file themselves, which is harmless). sw/run_test.py moves it
+  // to logs/cov/<config>_<program>.dat and sw/cov_report.py merges the runs.
+  final begin
+    $c("Verilated::threadContextp()->coveragep()->write(\"coverage.dat\");");
+  end
+
 endmodule : tb_core
