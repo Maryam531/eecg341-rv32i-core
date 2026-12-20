@@ -568,7 +568,10 @@ module core_top import rv32i_pkg::*; (
           memwb_valid_q && memwb_ctrl_q.reg_write && memwb_rd_addr_q == exmem_rd_addr_q &&
           exmem_rd_addr_q == idex_rs1_addr_q)
         cov_priority_both <= cov_priority_both + 1;
-      if (idex_rs1_addr_q == 5'd0 || idex_rs2_addr_q == 5'd0)
+      if (idex_valid_q && !mem_stall &&
+          (idex_rs1_addr_q == 5'd0 || idex_rs2_addr_q == 5'd0) &&
+          ((exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q == 5'd0) ||
+           (memwb_valid_q && memwb_ctrl_q.reg_write && memwb_rd_addr_q == 5'd0)))
         cov_x0_src <= cov_x0_src + 1;
     end
   end
@@ -576,7 +579,7 @@ module core_top import rv32i_pkg::*; (
   final begin
     $display("COVERAGE fwd_a_exmem=%0d fwd_a_memwb=%0d fwd_b_exmem=%0d fwd_b_memwb=%0d",
              cov_fwd_a_exmem, cov_fwd_a_memwb, cov_fwd_b_exmem, cov_fwd_b_memwb);
-    $display("COVERAGE loaduse_stall=%0d priority_both_match=%0d x0_as_source=%0d",
+    $display("COVERAGE loaduse_stall=%0d priority_both_match=%0d x0_read_blocked=%0d",
              cov_loaduse_stall, cov_priority_both, cov_x0_src);
   end
 `endif
