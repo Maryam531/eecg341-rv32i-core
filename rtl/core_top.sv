@@ -801,4 +801,206 @@ module core_top import rv32i_pkg::*; (
   end
 `endif
 
+  // ================= Bonus: retirement, squash and bounded-redirect checks =================
+  // Debug-only shadow "instruction ID" pipeline. Every instruction that enters ID/EX gets a
+  // unique, monotonically increasing ID (0 = bubble). The ID travels with the instruction
+  // through EX/MEM and MEM/WB using exactly the same hold / flush conditions as the real
+  // pipeline registers, so it lets us state "retired at most once", "retired in order",
+  // "trapped instructions never retire" and "forward only from OLDER, live instructions".
+`ifndef SYNTHESIS
+  localparam int MAX_MEM_STALL = 16;   // longest legal MEM wait (walk + 4-beat fill + WT is < 8)
+
+  logic [31:0] uid_ctr_q, idex_uid_q, exmem_uid_q, memwb_uid_q;
+  logic [31:0] last_retired_uid_q, last_trap_uid_q;
+  logic        prev2_exception_q, prev_memwb_valid_q;
+  int          mem_stall_run_q;
+  logic [2:0]  mispred_hist_q;   // history registers for multi-cycle cover points
+  logic [11:0] exc_hist_q;
+  logic [1:0]  memstall_hist_q;
+  logic [1:0]  loaduse_hist_q;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      mispred_hist_q <= '0; exc_hist_q <= '0; memstall_hist_q <= '0; loaduse_hist_q <= '0;
+    end else begin
+      mispred_hist_q  <= {mispred_hist_q[1:0], mispredict_ex};
+      exc_hist_q      <= {exc_hist_q[10:0], trap_ex || trap_mem};
+      loaduse_hist_q  <= {loaduse_hist_q[0], stall_if};
+      memstall_hist_q <= {memstall_hist_q[0], mem_stall};
+    end
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      uid_ctr_q <= 32'd0; idex_uid_q <= 32'd0; exmem_uid_q <= 32'd0; memwb_uid_q <= 32'd0;
+      last_retired_uid_q <= 32'd0; last_trap_uid_q <= 32'd0;
+      prev2_exception_q <= 1'b0; prev_memwb_valid_q <= 1'b0; mem_stall_run_q <= 0;
+    end else begin
+      // ---- shadow ID pipeline (mirrors ID/EX, EX/MEM, MEM/WB behaviour) ----
+      if (redirect_ex)       idex_uid_q <= 32'd0;
+      else if (mem_stall)    ;                       // frozen
+      else if (bubble_ex)    idex_uid_q <= 32'd0;
+      else begin
+        idex_uid_q <= ifid_valid_q ? uid_ctr_q + 32'd1 : 32'd0;
+        if (ifid_valid_q) uid_ctr_q <= uid_ctr_q + 32'd1;
+      end
+
+      if (trap_ex || trap_mem) exmem_uid_q <= 32'd0;
+      else if (mem_stall)      ;                     // frozen
+      else                     exmem_uid_q <= idex_valid_q ? idex_uid_q : 32'd0;
+
+      if (mem_stall || trap_mem) memwb_uid_q <= 32'd0;
+      else                       memwb_uid_q <= exmem_valid_q ? exmem_uid_q : 32'd0;
+
+      if (memwb_valid_q)  last_retired_uid_q <= memwb_uid_q;
+      if (trap_mem)       last_trap_uid_q    <= exmem_uid_q;
+      else if (trap_ex)   last_trap_uid_q    <= idex_uid_q;
+
+      prev2_exception_q  <= prev_exception_q;
+      prev_memwb_valid_q <= memwb_valid_q;
+      mem_stall_run_q    <= mem_stall ? mem_stall_run_q + 1 : 0;
+
+      // R0: the shadow IDs agree with the real valid bits.
+      assert ((idex_uid_q  != 32'd0) == idex_valid_q)
+        else $error("R0: ID/EX uid/valid mismatch");
+      assert ((exmem_uid_q != 32'd0) == exmem_valid_q)
+        else $error("R0: EX/MEM uid/valid mismatch");
+      assert ((memwb_uid_q != 32'd0) == memwb_valid_q)
+        else $error("R0: MEM/WB uid/valid mismatch");
+
+      // R1: NO DOUBLE RETIREMENT - every retiring instruction has an ID strictly greater
+      //     than the previous retiree: nothing retires twice, and retirement is in order.
+      assert (!memwb_valid_q || memwb_uid_q > last_retired_uid_q)
+        else $error("R1: instruction uid %0d retired twice or out of order (last=%0d)",
+                    memwb_uid_q, last_retired_uid_q);
+      // R1b: a held (stalled) MEM instruction is never also copied into MEM/WB.
+      assert (!(mem_stall && memwb_valid_q && memwb_uid_q == exmem_uid_q))
+        else $error("R1: stalled MEM instruction duplicated into MEM/WB");
+
+      // R2: a trapped instruction never retires.
+      assert (!memwb_valid_q || memwb_uid_q != last_trap_uid_q)
+        else $error("R2: trapped instruction uid %0d retired", memwb_uid_q);
+
+      // F1: NO FORWARDING FROM INVALID / SQUASHED SLOTS - the producer must be a live
+      //     instruction (non-zero ID), strictly OLDER than the consumer in EX.
+      assert (fwd_a_sel != 2'b01 || (exmem_uid_q != 32'd0 && exmem_uid_q < idex_uid_q))
+        else $error("F1: EX/MEM forward on A from bubble or younger instruction");
+      assert (fwd_b_sel != 2'b01 || (exmem_uid_q != 32'd0 && exmem_uid_q < idex_uid_q))
+        else $error("F1: EX/MEM forward on B from bubble or younger instruction");
+      assert (fwd_a_sel != 2'b10 || (memwb_uid_q != 32'd0 && memwb_uid_q < idex_uid_q))
+        else $error("F1: MEM/WB forward on A from bubble or younger instruction");
+      assert (fwd_b_sel != 2'b10 || (memwb_uid_q != 32'd0 && memwb_uid_q < idex_uid_q))
+        else $error("F1: MEM/WB forward on B from bubble or younger instruction");
+      // F2: nothing is forwarded out of a slot that is being squashed by a MEM fault
+      //     unless the consumer (younger, in EX) is squashed in the same cycle.
+      assert (!(trap_mem && (fwd_a_sel == 2'b01 || fwd_b_sel == 2'b01)) || redirect_ex)
+        else $error("F2: forward from a faulting MEM instruction without squashing the consumer");
+
+      // X1 (bounded redirect, 1 cycle): fetch is re-steered to the handler exactly one
+      //     cycle after the trap is taken.
+      assert (!prev_exception_q || if_pc == trap_vector)
+        else $error("X1: fetch PC 0x%08h is not trap_vector one cycle after a trap", if_pc);
+      // X2 (bounded redirect, 2 cycles): the first instruction to enter IF/ID after a
+      //     trap comes from the handler entry, never from the old path.
+      assert (!(prev2_exception_q && ifid_valid_q) || ifid_pc_q == trap_vector)
+        else $error("X2: first instruction after trap is not the handler entry");
+      // X3: a trap is the ONLY redirect in its cycle (no jump / mispredict redirect rides along).
+      assert (!(trap_ex || trap_mem) || (!jump_redirect_ex && !mispredict_ex))
+        else $error("X3: trap coincided with another redirect source");
+      // X4: no trap can be raised in the cycle right after a trap (EX/MEM already hold bubbles).
+      assert (!prev_exception_q || !(trap_ex || trap_mem))
+        else $error("X4: back-to-back trap in consecutive cycles");
+      // X5: the redirect target after any trap is always trap_vector, and mepc/mcause
+      //     are valid (trap_valid_q) from then on.
+      assert (!prev_exception_q || trap_valid_q)
+        else $error("X5: trap_valid_q not set after a trap");
+      // X6: a MEM wait is bounded (liveness): the pipeline can never hang in MEM.
+      assert (mem_stall_run_q <= MAX_MEM_STALL)
+        else $error("X6: MEM stalled for more than %0d cycles", MAX_MEM_STALL);
+    end
+  end
+
+  // ================= Bonus: SystemVerilog cover points (core) =================
+  // Concurrent `cover property` statements; Verilator counts them with --coverage
+  // (sw/cov_report.py merges the per-test counts and lists any cover point never hit).
+  // ---- hazards / forwarding ----
+  c_fwd_a_exmem:    cover property (@(posedge clk) disable iff (!rst_n) fwd_a_sel == 2'b01);
+  c_fwd_a_memwb:    cover property (@(posedge clk) disable iff (!rst_n) fwd_a_sel == 2'b10);
+  c_fwd_b_exmem:    cover property (@(posedge clk) disable iff (!rst_n) fwd_b_sel == 2'b01);
+  c_fwd_b_memwb:    cover property (@(posedge clk) disable iff (!rst_n) fwd_b_sel == 2'b10);
+  c_fwd_priority:   cover property (@(posedge clk) disable iff (!rst_n)
+                      exmem_valid_q && exmem_ctrl_q.reg_write && memwb_valid_q && memwb_ctrl_q.reg_write &&
+                      exmem_rd_addr_q != 5'd0 && exmem_rd_addr_q == memwb_rd_addr_q &&
+                      exmem_rd_addr_q == idex_rs1_addr_q && fwd_a_sel == 2'b01);
+  c_loaduse_stall:  cover property (@(posedge clk) disable iff (!rst_n) stall_if);
+  c_loaduse_then_fwd: cover property (@(posedge clk) disable iff (!rst_n)
+                      loaduse_hist_q[1] && (fwd_a_sel == 2'b10 || fwd_b_sel == 2'b10)); // load in WB, consumer in EX
+  c_x0_dest_blocked: cover property (@(posedge clk) disable iff (!rst_n)
+                      idex_valid_q && (idex_rs1_addr_q == 5'd0 || idex_rs2_addr_q == 5'd0) &&
+                      ((exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q == 5'd0) ||
+                       (memwb_valid_q && memwb_ctrl_q.reg_write && memwb_rd_addr_q == 5'd0)));
+  c_memstall_with_loaduse: cover property (@(posedge clk) disable iff (!rst_n)
+                      mem_stall && hazard_stall_if);
+  // ---- branches ----
+  c_br_beq_taken:  cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd0 && branch_taken_ex);
+  c_br_beq_ntaken: cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd0 && !branch_taken_ex);
+  c_br_bne_taken:  cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd1 && branch_taken_ex);
+  c_br_bne_ntaken: cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd1 && !branch_taken_ex);
+  c_br_blt_taken:  cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd4 && branch_taken_ex);
+  c_br_blt_ntaken: cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd4 && !branch_taken_ex);
+  c_br_bge_taken:  cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd5 && branch_taken_ex);
+  c_br_bge_ntaken: cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd5 && !branch_taken_ex);
+  c_br_bltu_taken:  cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd6 && branch_taken_ex);
+  c_br_bltu_ntaken: cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd6 && !branch_taken_ex);
+  c_br_bgeu_taken:  cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd7 && branch_taken_ex);
+  c_br_bgeu_ntaken: cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && idex_ctrl_q.branch_funct3 == 3'd7 && !branch_taken_ex);
+  c_mispredict:      cover property (@(posedge clk) disable iff (!rst_n) mispredict_ex);
+  c_pred_correct:    cover property (@(posedge clk) disable iff (!rst_n) br_valid_ex && !mispredict_ex);
+  c_bht_sat_taken:   cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && branch_taken_ex && bp_inst.bht[cur_idx] == 2'b11);
+  c_bht_sat_ntaken:  cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && !branch_taken_ex && bp_inst.bht[cur_idx] == 2'b00);
+  c_bht_flip:        cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && branch_taken_ex && bp_inst.bht[cur_idx] == 2'b01);
+  c_btb_hit:         cover property (@(posedge clk) disable iff (!rst_n) br_valid_ex && btb_hit_ex);
+  c_jump_redirect:   cover property (@(posedge clk) disable iff (!rst_n) jump_redirect_ex);
+  c_branch_back2back: cover property (@(posedge clk) disable iff (!rst_n)
+                       br_valid_ex && upd_en_q);
+  // ---- exceptions ----
+  c_exc_ecall:       cover property (@(posedge clk) disable iff (!rst_n) trap_ex && idex_ctrl_q.is_ecall);
+  c_exc_illegal:     cover property (@(posedge clk) disable iff (!rst_n) trap_ex && idex_ctrl_q.illegal);
+  c_exc_load_misal:  cover property (@(posedge clk) disable iff (!rst_n) trap_ex && load_misaligned_ex);
+  c_exc_store_misal: cover property (@(posedge clk) disable iff (!rst_n) trap_ex && store_misaligned_ex);
+  c_exc_jump_misal:  cover property (@(posedge clk) disable iff (!rst_n) trap_ex && jump_misaligned_ex);
+  c_exc_branch_misal: cover property (@(posedge clk) disable iff (!rst_n) trap_ex && branch_misaligned_ex);
+  c_exc_load_pf:     cover property (@(posedge clk) disable iff (!rst_n) trap_mem && !exmem_ctrl_q.mem_write);
+  c_exc_store_pf:    cover property (@(posedge clk) disable iff (!rst_n) trap_mem && exmem_ctrl_q.mem_write);
+  c_exc_older_inflight: cover property (@(posedge clk) disable iff (!rst_n) trap_ex && exmem_valid_q);
+  c_exc_mem_younger_in_ex: cover property (@(posedge clk) disable iff (!rst_n) trap_mem && idex_valid_q);
+  c_exc_after_mispredict: cover property (@(posedge clk) disable iff (!rst_n)
+                       trap_ex && (|mispred_hist_q));          // trap 1..3 cycles after a mispredict
+  c_exc_two_traps_close: cover property (@(posedge clk) disable iff (!rst_n)
+                       (trap_ex || trap_mem) && (|exc_hist_q[11:1])); // two traps 2..12 cycles apart
+  c_exc_handler_fetch: cover property (@(posedge clk) disable iff (!rst_n)
+                       prev2_exception_q && ifid_valid_q && ifid_pc_q == trap_vector);
+  // ---- retirement ----
+  c_retire:          cover property (@(posedge clk) disable iff (!rst_n) memwb_valid_q);
+  c_retire_back2back: cover property (@(posedge clk) disable iff (!rst_n) memwb_valid_q && prev_memwb_valid_q);
+  c_retire_after_memstall: cover property (@(posedge clk) disable iff (!rst_n)
+                       memwb_valid_q && !memstall_hist_q[0] && memstall_hist_q[1]);
+  c_long_memstall:   cover property (@(posedge clk) disable iff (!rst_n) mem_stall_run_q >= 5);
+`endif
+
 endmodule : core_top

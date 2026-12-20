@@ -29,6 +29,7 @@ def main():
     ap.add_argument("--skip-build", action="store_true")
     args = ap.parse_args()
 
+    sh(["rm", "-rf", "logs/cov"])   # fresh coverage database for this regression
     tests = sorted(glob.glob("tb/programs/*.s"))
     bad = 0
     summary = []
@@ -66,6 +67,8 @@ def main():
     print("\n== CPI with vs. without memory hierarchy ==\n" + c.stdout)
     if c.returncode != 0:
         bad += 1
+    cv = sh([sys.executable, "sw/cov_report.py"])
+    print("\n== Verilator coverage (merged over all runs) ==\n" + cv.stdout)
     print("REGRESSION " + ("PASSED" if bad == 0 else "FAILED"))
     sys.exit(1 if bad else 0)
 

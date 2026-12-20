@@ -109,6 +109,13 @@ make build-2way     # 2-way cache build in obj_2way  (use: make test BUILD_DIR=o
 `# EXPECT key=value` lines inside a `.s` test are checked against simulator counters; the exception PC/cause log
 is compared with the golden model. See `docs/phase2_exceptions_memory_notes.md`.
 
+### Bonus: assertions and coverage report
+```bash
+make regress            # builds use Verilator --coverage; ends with the merged cover-point report
+make coverage           # re-print the merged report (STRICT=1 fails if a cover point was never hit)
+```
+See `docs/coverage_and_assertions.md` for the assertion list and cover points.
+
 ### Inspect Waveforms (Required for Your Demo)
 Every run generates `dump.vcd` in the repository root:
 ```bash
