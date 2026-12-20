@@ -164,6 +164,17 @@ module tlb #(
     $display("COVERAGE_TLB refills=%0d replacements=%0d perm_faults=%0d entries=%0d",
              cov_refill, cov_replacement, cov_perm_fault, ENTRIES);
   end
+
+  // ---- SystemVerilog cover points (counted by Verilator --coverage) ----
+  c_tlb_hit:         cover property (@(posedge clk) disable iff (!rst_n) lookup_valid && tlb_hit);
+  c_tlb_miss:        cover property (@(posedge clk) disable iff (!rst_n) lookup_valid && !tlb_hit);
+  c_tlb_refill:      cover property (@(posedge clk) disable iff (!rst_n) refill_en);
+  c_tlb_replace:     cover property (@(posedge clk) disable iff (!rst_n)
+                       refill_en && valid_array[fifo_ptr] && vpn_array[fifo_ptr] != refill_vpn);
+  c_tlb_fifo_wrap:   cover property (@(posedge clk) disable iff (!rst_n)
+                       refill_en && int'(fifo_ptr) == ENTRIES-1);
+  c_tlb_perm_fault:  cover property (@(posedge clk) disable iff (!rst_n) permission_fault);
+  c_tlb_write_hit:   cover property (@(posedge clk) disable iff (!rst_n) lookup_valid && tlb_hit && lookup_write);
 `endif
 
 endmodule : tlb

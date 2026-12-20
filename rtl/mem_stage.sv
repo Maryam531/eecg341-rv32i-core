@@ -67,14 +67,13 @@ module mem_stage #(
   localparam int PHYS_PAGES = DMEM_BYTES / (1 << PAGE_BITS);
   localparam int PT_INDEX_W = (PT_ENTRIES <= 1) ? 1 : $clog2(PT_ENTRIES);
 
-  typedef enum logic [2:0] {M_IDLE, M_WALK, M_CACHE, M_RESP, M_FAULT} mem_state_e;
+  typedef enum logic [1:0] {M_IDLE, M_WALK, M_CACHE, M_FAULT} mem_state_e;
   mem_state_e state_q;
 
   logic [31:0] req_vaddr_q, req_store_data_q;
   logic [1:0]  req_size_q;
   logic        req_write_q, req_unsigned_q;
   logic [31:0] translated_addr_q;
-  logic [31:0] response_data_q;
 
   // Single-level page-table entries. This small table models the
   // page-table storage for the 16 KiB physical data-memory window.
@@ -93,6 +92,10 @@ module mem_stage #(
   logic [VPN_W-1:0] pte_lookup_vpn;
 
   logic cache_req_valid, cache_resp_ready;
+  logic cache_req_we, cache_req_unsigned;
+  logic [31:0] cache_req_addr, cache_req_wdata;
+  logic [1:0]  cache_req_size;
+  logic fast_idle, fast_walk, use_live;
   logic [31:0] cache_resp_rdata;
   logic backing_req_valid, backing_req_we;
   logic [31:0] backing_req_addr, backing_req_wdata, backing_resp_rdata;
@@ -150,11 +153,11 @@ module mem_stage #(
       .clk             (clk),
       .rst_n           (rst_n),
       .req_valid       (cache_req_valid),
-      .req_we          (req_write_q),
-      .req_addr        (translated_addr_q),
-      .req_wdata       (req_store_data_q),
-      .req_size        (req_size_q),
-      .req_unsigned    (req_unsigned_q),
+      .req_we          (cache_req_we),
+      .req_addr        (cache_req_addr),
+      .req_wdata       (cache_req_wdata),
+      .req_size        (cache_req_size),
+      .req_unsigned    (cache_req_unsigned),
       .resp_rdata      (cache_resp_rdata),
       .resp_ready      (cache_resp_ready),
       .mem_req_valid   (backing_req_valid),
@@ -178,10 +181,32 @@ module mem_stage #(
       .rdata       (backing_resp_rdata)
   );
 
+  // ---- Zero-bubble hit path -------------------------------------------
+  // The cache is looked up in the SAME cycle that translation completes:
+  //   * M_IDLE : TLB hit (no permission fault) -> physical address from the TLB
+  //   * M_WALK : PTE valid and permitted       -> physical address from the PTE
+  // If the cache also hits, the response comes back combinationally and the
+  // instruction leaves MEM this cycle (no M_CACHE / M_RESP cycles).
+  // Only a cache miss parks the request in M_CACHE until the line fill ends.
+  assign fast_idle = (state_q == M_IDLE) && mem_operation && tlb_hit && !tlb_perm_fault;
+  assign fast_walk = (state_q == M_WALK) && pte_match && pte_permission_ok;
+  assign use_live  = (state_q == M_IDLE);   // request fields not yet registered
+
   always_comb begin
-    cache_req_valid = (state_q == M_CACHE);
-    mem_ready       = (state_q == M_RESP);
-    mem_rdata       = response_data_q;
+    cache_req_valid    = fast_idle || fast_walk || (state_q == M_CACHE);
+    cache_req_addr     = translated_addr_q;
+    if (fast_idle)      cache_req_addr = tlb_paddr;
+    else if (fast_walk) cache_req_addr = {tlb_refill_ppn, req_vaddr_q[PAGE_BITS-1:0]};
+    cache_req_we       = use_live ? ctrl.mem_write    : req_write_q;
+    cache_req_wdata    = use_live ? store_data        : req_store_data_q;
+    cache_req_size     = use_live ? ctrl.mem_size     : req_size_q;
+    cache_req_unsigned = use_live ? ctrl.mem_unsigned : req_unsigned_q;
+  end
+
+  // (separate block: keeps request -> response from looking like a loop)
+  always_comb begin
+    mem_ready       = cache_req_valid && cache_resp_ready;
+    mem_rdata       = cache_resp_rdata;
     mem_fault_valid = (state_q == M_FAULT);
     mem_fault_cause = req_write_q ? 32'd15 : 32'd13; // store/load page fault
   end
@@ -195,7 +220,6 @@ module mem_stage #(
       req_write_q        <= 1'b0;
       req_unsigned_q     <= 1'b0;
       translated_addr_q  <= 32'd0;
-      response_data_q    <= 32'd0;
       page_walk_count    <= 32'd0;
       // VPN 0..PHYS_PAGES-1: identity, RW. Remaining entries: read-only
       // alias of physical page 1 (VPN PHYS_PAGES -> PPN 1).
@@ -219,7 +243,8 @@ module mem_stage #(
             req_unsigned_q   <= ctrl.mem_unsigned;
             if (tlb_hit && !tlb_perm_fault) begin
               translated_addr_q <= tlb_paddr;
-              state_q <= M_CACHE;
+              // cache hit -> done this cycle; cache miss -> wait for the fill
+              state_q <= cache_resp_ready ? M_IDLE : M_CACHE;
             end else if (tlb_hit && tlb_perm_fault) begin
               state_q <= M_FAULT;
             end else begin
@@ -232,20 +257,16 @@ module mem_stage #(
           page_walk_count <= page_walk_count + 32'd1;
           if (pte_match && pte_permission_ok) begin
             translated_addr_q <= {pte_ppn[pte_index], req_vaddr_q[PAGE_BITS-1:0]};
-            state_q <= M_CACHE;
+            state_q <= cache_resp_ready ? M_IDLE : M_CACHE;
           end else begin
             state_q <= M_FAULT;
           end
         end
 
         M_CACHE: begin
-          if (cache_resp_ready) begin
-            response_data_q <= cache_resp_rdata;
-            state_q <= M_RESP;
-          end
+          if (cache_resp_ready) state_q <= M_IDLE;
         end
 
-        M_RESP: state_q <= M_IDLE;
         M_FAULT: state_q <= M_IDLE;
         default: state_q <= M_IDLE;
       endcase
@@ -281,8 +302,8 @@ module mem_stage #(
       prev_tlb_miss_q <= tlb_miss_count; prev_walk_q <= page_walk_count;
 
       // M1: only a translated, in-range physical address reaches the cache.
-      assert (state_q != M_CACHE || translated_addr_q < 32'(DMEM_BYTES))
-        else $error("M1: cache request with out-of-range physical address 0x%08h", translated_addr_q);
+      assert (!cache_req_valid || cache_req_addr < 32'(DMEM_BYTES))
+        else $error("M1: cache request with out-of-range physical address 0x%08h", cache_req_addr);
       // M2: every TLB miss causes exactly one page walk (walk is 1 cycle behind).
       assert ((tlb_miss_count - page_walk_count) == ((state_q == M_WALK) ? 32'd1 : 32'd0))
         else $error("M2: TLB-miss / page-walk accounting broken (miss=%0d walk=%0d)",
@@ -293,6 +314,10 @@ module mem_stage #(
       // M4: a store can never reach the cache through a read-only PTE.
       assert (!(state_q == M_CACHE && req_write_q) || pte_write[m_idx])
         else $error("M4: store to read-only page reached the cache");
+      assert (!(fast_idle && ctrl.mem_write) || !tlb_perm_fault)
+        else $error("M4: store to read-only page reached the cache (TLB hit path)");
+      assert (!(fast_walk && req_write_q) || pte_write[pte_index])
+        else $error("M4: store to read-only page reached the cache (walk path)");
       // M5: a faulting access never issues a cache request, and ready/fault are exclusive.
       assert (!(mem_fault_valid && cache_req_valid))
         else $error("M5: cache request during fault");
@@ -310,6 +335,8 @@ module mem_stage #(
       assert (state_q != M_CACHE ||
               translated_addr_q[PAGE_BITS-1:0] == req_vaddr_q[PAGE_BITS-1:0])
         else $error("M8: page offset changed by translation");
+      assert (!fast_idle || cache_req_addr[PAGE_BITS-1:0] == alu_result[PAGE_BITS-1:0])
+        else $error("M8: page offset changed by translation");
 
       // ---- coverage ----
       if (state_q == M_WALK && pte_match && pte_permission_ok) cov_walk_ok <= cov_walk_ok + 1;
@@ -320,7 +347,7 @@ module mem_stage #(
         cov_fault_perm_tlbhit <= cov_fault_perm_tlbhit + 1;
       if (state_q == M_FAULT && req_write_q)  cov_store_fault <= cov_store_fault + 1;
       if (state_q == M_FAULT && !req_write_q) cov_load_fault  <= cov_load_fault + 1;
-      if (state_q == M_CACHE && req_vaddr_q[31:PAGE_BITS] == VPN_W'(PHYS_PAGES))
+      if (cache_req_valid && (use_live ? alu_result[31:PAGE_BITS] : req_vaddr_q[31:PAGE_BITS]) == VPN_W'(PHYS_PAGES))
         cov_alias_access <= cov_alias_access + 1;
       if (state_q == M_CACHE && !cache_resp_ready) cov_cache_wait_cycles <= cov_cache_wait_cycles + 1;
     end
@@ -331,6 +358,37 @@ module mem_stage #(
              cov_walk_ok, cov_fault_invalid, cov_fault_perm_walk, cov_fault_perm_tlbhit,
              cov_load_fault, cov_store_fault, cov_alias_access, cov_cache_wait_cycles);
   end
+
+  logic prev_ready_q;
+  always_ff @(posedge clk or negedge rst_n)
+    if (!rst_n) prev_ready_q <= 1'b0; else prev_ready_q <= mem_ready;
+
+  // ---- SystemVerilog cover points (counted by Verilator --coverage) ----
+  c_fast_load_hit:   cover property (@(posedge clk) disable iff (!rst_n)
+                       mem_ready && state_q == M_IDLE && !ctrl.mem_write);
+  c_fast_store_hit:  cover property (@(posedge clk) disable iff (!rst_n)
+                       mem_ready && state_q == M_IDLE && ctrl.mem_write);
+  c_tlbhit_cachemiss: cover property (@(posedge clk) disable iff (!rst_n)
+                       fast_idle && !cache_resp_ready);
+  c_walk_cache_hit:  cover property (@(posedge clk) disable iff (!rst_n)
+                       fast_walk && cache_resp_ready);
+  c_walk_cache_miss: cover property (@(posedge clk) disable iff (!rst_n)
+                       fast_walk && !cache_resp_ready);
+  c_miss_complete:   cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == M_CACHE && cache_resp_ready);
+  c_miss_complete_store: cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == M_CACHE && cache_resp_ready && req_write_q);
+  c_fault_invalid:   cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == M_WALK && !pte_match);
+  c_fault_perm_walk: cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == M_WALK && pte_match && !pte_permission_ok);
+  c_fault_perm_tlbhit: cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == M_IDLE && mem_operation && tlb_hit && tlb_perm_fault);
+  c_alias_access:    cover property (@(posedge clk) disable iff (!rst_n)
+                       cache_req_valid && (use_live ? alu_result[31:PAGE_BITS] : req_vaddr_q[31:PAGE_BITS]) == VPN_W'(PHYS_PAGES));
+  c_back2back_mem:   cover property (@(posedge clk) disable iff (!rst_n)
+                       mem_ready && prev_ready_q);
+  c_abort_in_flight: cover property (@(posedge clk) disable iff (!rst_n) abort);
 `endif
 `endif // NO_MEMHIER
 

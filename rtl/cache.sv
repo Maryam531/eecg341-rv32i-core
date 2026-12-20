@@ -41,7 +41,7 @@ module cache #(
   localparam int TAG_BITS      = 32 - OFFSET_BITS - SET_BITS;
   localparam int WORDS_PER_LINE = BLOCK_SIZE / 4;
 
-  typedef enum logic [2:0] {C_IDLE, C_FILL, C_WRITE_THROUGH, C_RESP} cache_state_e;
+  typedef enum logic [1:0] {C_IDLE, C_FILL, C_WRITE_THROUGH} cache_state_e;
   cache_state_e state_q;
 
   logic                    valid_array [0:NUM_SETS-1][0:ASSOC-1];
@@ -168,13 +168,20 @@ module cache #(
     resp_ready = 1'b0;
     resp_rdata = 32'd0;
 
-    if (state_q == C_RESP) begin
-      resp_ready = 1'b1;
-      if (!req_we_q) begin
+    if (state_q == C_FILL) begin
+      // Answer a load on the LAST fill beat (no separate response cycle).
+      // The requested word is either the beat arriving now or one already stored.
+      if (!req_we_q && fill_word_q == WORDS_PER_LINE-1 && mem_resp_ready) begin
+        resp_ready = 1'b1;
         resp_rdata = extract_load_data(
-            data_array[req_set_q][req_way_q][int'((req_addr_q >> 2) & (WORDS_PER_LINE-1))],
+            (int'((req_addr_q >> 2) & (WORDS_PER_LINE-1)) == fill_word_q)
+              ? mem_resp_rdata
+              : data_array[req_set_q][req_way_q][int'((req_addr_q >> 2) & (WORDS_PER_LINE-1))],
             req_size_q, req_unsigned_q, req_addr_q[1:0]);
       end
+    end else if (state_q == C_WRITE_THROUGH) begin
+      // A store miss is complete as soon as the write-through beat is accepted.
+      resp_ready = mem_resp_ready;
     end else if ((state_q == C_IDLE) && req_valid && hit_comb) begin
       if (!req_we) begin
         resp_rdata = extract_load_data(
@@ -252,7 +259,7 @@ module cache #(
               tag_array[req_set_q][req_way_q]   <= req_tag_q;
               if (ASSOC > 1) replacement_way[req_set_q] <= (req_way_q == 0) ? 1 : 0;
               if (req_we_q) state_q <= C_WRITE_THROUGH;
-              else          state_q <= C_RESP;
+              else          state_q <= C_IDLE;   // load answered this cycle
             end else begin
               fill_word_q <= fill_word_q + 1;
             end
@@ -265,11 +272,10 @@ module cache #(
                 merge_store_word(
                     data_array[req_set_q][req_way_q][int'((req_addr_q >> 2) & (WORDS_PER_LINE-1))],
                     req_wdata_q, req_size_q, req_addr_q[1:0]);
-            state_q <= C_RESP;
+            state_q <= C_IDLE;
           end
         end
 
-        C_RESP: state_q <= C_IDLE;
         default: state_q <= C_IDLE;
       endcase
     end
@@ -345,6 +351,38 @@ module cache #(
              cov_read_hit, cov_write_hit, cov_read_miss, cov_write_miss,
              cov_replacement, cov_fill_lines, cov_way1_hit);
   end
+
+  logic [3:0] fill_done_hist_q;   // a line fill finished 1..4 cycles ago
+  always_ff @(posedge clk or negedge rst_n)
+    if (!rst_n) fill_done_hist_q <= '0;
+    else fill_done_hist_q <= {fill_done_hist_q[2:0],
+                              state_q == C_FILL && fill_word_q == WORDS_PER_LINE-1};
+
+  // ---- SystemVerilog cover points (counted by Verilator --coverage) ----
+  c_read_hit:        cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_IDLE && req_valid && hit_comb && !req_we && resp_ready);
+  c_write_hit:       cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_IDLE && req_valid && hit_comb && req_we && resp_ready);
+  c_read_miss:       cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_IDLE && req_valid && !hit_comb && !req_we);
+  c_write_miss:      cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_IDLE && req_valid && !hit_comb && req_we);
+  c_replacement:     cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_IDLE && req_valid && !hit_comb && valid_array[req_set_comb][victim_way_comb]);
+  c_fill_done_load:  cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_FILL && fill_word_q == WORDS_PER_LINE-1 && !req_we_q && resp_ready);
+  c_fill_done_store: cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_FILL && fill_word_q == WORDS_PER_LINE-1 && req_we_q);
+  c_write_through:   cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_WRITE_THROUGH && resp_ready);
+  c_miss_then_hit:   cover property (@(posedge clk) disable iff (!rst_n)
+                       (|fill_done_hist_q) && state_q == C_IDLE && req_valid && hit_comb && resp_ready);
+  c_way1_hit:        cover property (@(posedge clk) disable iff (!rst_n)
+                       ASSOC > 1 && state_q == C_IDLE && req_valid && hit_comb && hit_way_comb == 1);
+  c_subword_load:    cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_IDLE && req_valid && hit_comb && !req_we && req_size != 2'b10);
+  c_subword_store:   cover property (@(posedge clk) disable iff (!rst_n)
+                       state_q == C_IDLE && req_valid && hit_comb && req_we && req_size != 2'b10);
 `endif
 
   initial begin

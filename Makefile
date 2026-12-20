@@ -32,13 +32,13 @@ RTL_SRCS = rtl/rv32i_pkg.sv \
 TB_SRCS  = tb/tb_core.sv
 
 # Verilator 5 flags
-VFLAGS = $(EXTRA_VFLAGS) --binary --timing --trace --assert -Wall \
+VFLAGS = $(EXTRA_VFLAGS) --binary --timing --trace --assert --coverage -Wall \
          --timescale 1ns/1ps \
          -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-SYNCASYNCNET \
          --top-module $(TOP_MODULE) \
          --Mdir $(BUILD_DIR)
 
-.PHONY: all build test assemble clean build-2way build-tlb8 build-ideal regress cpi random
+.PHONY: all build test assemble clean build-2way build-tlb8 build-ideal regress cpi random coverage
 
 all: test
 
@@ -72,6 +72,12 @@ regress:
 # CPI with vs. without the memory hierarchy -> docs/cpi_results.md
 cpi: build build-ideal
 	$(PYTHON) sw/cpi_compare.py --md docs/cpi_results.md
+
+# Merge the per-test coverage databases in logs/cov (written by every `make test` / `make regress`
+# run, built with --coverage) and list every SystemVerilog cover point + never-hit points.
+#   make coverage            -> report      make coverage STRICT=1 -> fail if a cover point is never hit
+coverage:
+	$(PYTHON) sw/cov_report.py $(if $(STRICT),--strict,)
 
 # Random differential testing against the golden model (default build)
 random: build

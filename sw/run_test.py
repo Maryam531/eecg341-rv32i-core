@@ -104,8 +104,17 @@ def main():
     print(f"== Running RTL simulation on {hex_path} ==")
     sim_cmd = [sim_bin, f"+PROGRAM={hex_path}", f"+MAX_CYCLES={args.max_cycles}",
                f"+TRAP_VECTOR={args.trap_vector}"]
+    # Verilator --coverage writes ./coverage.dat when the run ends; keep one file per
+    # (config, program) in logs/cov/ so sw/cov_report.py can merge them afterwards.
+    cov_dir = os.environ.get("COV_DIR", "logs/cov")
+    if os.path.exists("coverage.dat"):
+        os.remove("coverage.dat")
     sim = subprocess.run(sim_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     sys.stdout.write(sim.stdout)
+    if cov_dir and cov_dir.lower() != "off" and os.path.exists("coverage.dat"):
+        os.makedirs(cov_dir, exist_ok=True)
+        cov_name = f"{args.config}_{os.path.splitext(os.path.basename(hex_path))[0]}.dat"
+        os.replace("coverage.dat", os.path.join(cov_dir, cov_name))
     if sim.returncode != 0:
         print(f"FAIL: {hex_path} — simulator exited with code {sim.returncode} "
               f"(assertion failure or runtime error).")
