@@ -1,0 +1,115 @@
+DATE: Mon Dec 21 14:17:54 EET 2026
+BRANCH: main
+2e221f8 Merge pull request #8 from Maryam531/feature-phase4-verification-results
+86aea83 Add failure log and coverage gap analysis
+98ea92e Align JALR decode with golden model (per TA)
+c657cdb Add cache sub-word, JALR load-use and SYSTEM illegal tests; regress 50/50
+8a11c5e Merge pull request #7 from Maryam531/feature/mem-fast-hit-and-coverage
+
+TEST COUNTS
+total .s: 50
+base: 3
+hz: 10
+branch: 6
+exc: 19
+mem: 8
+cache: 1
+sample: 2
+phase0: 1
+
+VERDICTS
+phase0_basic: PASS: tb/programs/phase0_basic.hex matches golden_model.py (11 retirements).
+sample_hazards: PASS: tb/programs/sample_hazards.hex matches golden_model.py (7 retirements).
+hz_fwd_operands: PASS: tb/programs/hz_fwd_operands.hex matches golden_model.py (19 retirements).
+hz_load_chain: PASS: tb/programs/hz_load_chain.hex matches golden_model.py (22 retirements).
+hz_loaduse_jalr: PASS: tb/programs/hz_loaduse_jalr.hex matches golden_model.py (5 retirements).
+hz_x0_dest: PASS: tb/programs/hz_x0_dest.hex matches golden_model.py (10 retirements).
+branch_edges: PASS: tb/programs/branch_edges.hex matches golden_model.py (29 retirements).
+branch_loops: PASS: tb/programs/branch_loops.hex matches golden_model.py (139 retirements).
+exc_vs_branch: PASS: tb/programs/exc_vs_branch.hex matches golden_model.py (17 retirements, 4 trap(s) che
+exc_older_store: PASS: tb/programs/exc_older_store.hex matches golden_model.py (5 retirements, 1 trap(s) ch
+exc_wrongpath: PASS: tb/programs/exc_wrongpath.hex matches golden_model.py (2 retirements, 1 counter expe
+cache_subword_lanes: PASS: tb/programs/cache_subword_lanes.hex matches golden_model.py (31 retirements).
+mem_conflict: PASS: tb/programs/mem_conflict.hex matches golden_model.py (11 retirements, 5 counter expe
+mem_tlb_replace: PASS: tb/programs/mem_tlb_replace.hex matches golden_model.py (16 retirements, 7 counter e
+
+REGRESS
+== Regression summary ==
+  default  directed 50/50   random 60/60
+  2way     directed 50/50   random 60/60
+  tlb8     directed 50/50   random 60/60
+
+Total coverage (1121/1306) 85.00%
+
+CPI TABLE
+== CPI with vs. without memory hierarchy ==
+| Program | Retired | Cycles (ideal) | Cycles (TLB+cache) | CPI ideal | CPI hierarchy | Slowdown | Cache hit % | TLB hit % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| phase0_basic.s | 24 | 28 | 34 | 1.167 | 1.417 | 1.21x | 75.0 | 75.0 |
+| sample_hazards.s | 8 | 13 | 19 | 1.625 | 2.375 | 1.46x | 50.0 | 50.0 |
+| mem_basic.s | 13 | 17 | 28 | 1.308 | 2.154 | 1.65x | 77.8 | 88.9 |
+| mem_locality.s | 147 | 165 | 174 | 1.122 | 1.184 | 1.05x | 93.8 | 96.9 |
+| mem_conflict.s | 12 | 16 | 51 | 1.333 | 4.250 | 3.19x | 0.0 | 87.5 |
+| mem_tlb_replace.s | 17 | 21 | 60 | 1.235 | 3.529 | 2.86x | 11.1 | 22.2 |
+
+
+
+== Verilator coverage (merged over all runs) ==
+== Verilator user cover points (336 runs merged) ==
+
+=== hz_load_chain: expect x7=000000c6 x17=00000037
+00000028 R 7 000000c6
+00000060 R 17 00000037
+=== branch_edges: expect last x10=00000014 and store M 00000008 00000014
+000000ec R 10 00000014
+000000f0 M 00000008 00000014 2
+=== cache_subword_lanes: expect 44332211 4433ffff ffffffff 0011ffff 00002200 0011ffff 00330000 44000000 00110000
+0000003c R 5 44332211
+00000044 R 7 4433ffff
+0000004c R 8 ffffffff
+00000054 R 9 0011ffff
+0000005c R 14 00002200
+00000060 R 15 0011ffff
+00000070 R 19 00330000
+00000074 R 20 44000000
+00000078 R 21 00110000
+=== hz_loaduse_jalr: expect R 1 0000001c, R 2 0000001c, R 3 00000010, R 10 00000007
+00000000 R 1 0000001c
+00000008 R 2 0000001c
+0000000c R 3 00000010
+0000001c R 10 00000007
+=== exc_vs_branch traps: expect 08/4 18/6 28/11 38/4
+00000008 4
+00000018 6
+00000028 11
+00000038 4
+=== exc_older_store trap: expect one trap pc 0000000c cause 6
+0000000c 6
+=== exc_wrongpath: expect zero traps (empty)
+=== hz_x0_dest: expect x21=2, x20 absent
+0000004c R 21 00000002
+
+== mem_conflict
+COVERAGE_MMU walk_ok=1 fault_invalid=0 fault_perm_walk=0 fault_perm_tlbhit=0 load_faults=0 store_faults=0 alias_cache_reqs=0 cache_wait_cycles=26
+COVERAGE_TLB refills=1 replacements=0 perm_faults=0 entries=4
+COVERAGE_CACHE read_hit=0 write_hit=0 read_miss=6 write_miss=2 replacements=7 line_fills=8 way1_hits=0
+== mem_tlb_replace
+COVERAGE_MMU walk_ok=7 fault_invalid=0 fault_perm_walk=0 fault_perm_tlbhit=0 load_faults=0 store_faults=0 alias_cache_reqs=10 cache_wait_cycles=24
+COVERAGE_TLB refills=7 replacements=3 perm_faults=0 entries=4
+COVERAGE_CACHE read_hit=1 write_hit=0 read_miss=8 write_miss=0 replacements=7 line_fills=8 way1_hits=0
+== cache_subword_lanes
+COVERAGE_MMU walk_ok=1 fault_invalid=0 fault_perm_walk=0 fault_perm_tlbhit=0 load_faults=0 store_faults=0 alias_cache_reqs=0 cache_wait_cycles=23
+COVERAGE_TLB refills=1 replacements=0 perm_faults=0 entries=4
+COVERAGE_CACHE read_hit=8 write_hit=7 read_miss=1 write_miss=5 replacements=2 line_fills=6 way1_hits=0
+== branch_loops
+COVERAGE_BR taken:  beq=12 bne=53 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BR ntaken: beq=8 bne=7 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BHT states: SNT=0 WNT=16 WT=15 ST=49
+COVERAGE_BHT trans: 00>01=0 01>00=0 01>10=16 10>01=8 10>11=7 11>10=7 00>00=0 11>11=42
+COVERAGE_BTB hit=71 miss=9  PRED correct=49 wrong=31
+== hz_load_chain
+COVERAGE fwd_a_exmem=1 fwd_a_memwb=5 fwd_b_exmem=3 fwd_b_memwb=4
+COVERAGE loaduse_stall=5 priority_both_match=1 x0_read_blocked=4
+== exc_vs_branch
+COVERAGE_EX ecall=1 illegal=0 load_misaligned=2 store_misaligned=1 jump_misaligned=0 branch_misaligned=0
+COVERAGE_MEM stall_cycles=0 page_faults=0 load_pf=0 store_pf=0 trap_with_older_inflight=1 trap_mem_with_younger_in_ex=0

@@ -1,0 +1,24 @@
+== mem_conflict
+COVERAGE_MMU walk_ok=1 fault_invalid=0 fault_perm_walk=0 fault_perm_tlbhit=0 load_faults=0 store_faults=0 alias_cache_reqs=0 cache_wait_cycles=26
+COVERAGE_TLB refills=1 replacements=0 perm_faults=0 entries=4
+COVERAGE_CACHE read_hit=0 write_hit=0 read_miss=6 write_miss=2 replacements=7 line_fills=8 way1_hits=0
+== mem_tlb_replace
+COVERAGE_MMU walk_ok=7 fault_invalid=0 fault_perm_walk=0 fault_perm_tlbhit=0 load_faults=0 store_faults=0 alias_cache_reqs=10 cache_wait_cycles=24
+COVERAGE_TLB refills=7 replacements=3 perm_faults=0 entries=4
+COVERAGE_CACHE read_hit=1 write_hit=0 read_miss=8 write_miss=0 replacements=7 line_fills=8 way1_hits=0
+== cache_subword_lanes
+COVERAGE_MMU walk_ok=1 fault_invalid=0 fault_perm_walk=0 fault_perm_tlbhit=0 load_faults=0 store_faults=0 alias_cache_reqs=0 cache_wait_cycles=23
+COVERAGE_TLB refills=1 replacements=0 perm_faults=0 entries=4
+COVERAGE_CACHE read_hit=8 write_hit=7 read_miss=1 write_miss=5 replacements=2 line_fills=6 way1_hits=0
+== branch_loops
+COVERAGE_BR taken:  beq=12 bne=53 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BR ntaken: beq=8 bne=7 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BHT states: SNT=0 WNT=16 WT=15 ST=49
+COVERAGE_BHT trans: 00>01=0 01>00=0 01>10=16 10>01=8 10>11=7 11>10=7 00>00=0 11>11=42
+COVERAGE_BTB hit=71 miss=9  PRED correct=49 wrong=31
+== hz_load_chain
+COVERAGE fwd_a_exmem=1 fwd_a_memwb=5 fwd_b_exmem=3 fwd_b_memwb=4
+COVERAGE loaduse_stall=5 priority_both_match=1 x0_read_blocked=4
+== exc_vs_branch
+COVERAGE_EX ecall=1 illegal=0 load_misaligned=2 store_misaligned=1 jump_misaligned=0 branch_misaligned=0
+COVERAGE_MEM stall_cycles=0 page_faults=0 load_pf=0 store_pf=0 trap_with_older_inflight=1 trap_mem_with_younger_in_ex=0
