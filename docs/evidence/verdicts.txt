@@ -1,0 +1,14 @@
+phase0_basic: PASS: tb/programs/phase0_basic.hex matches golden_model.py (11 retirements).
+sample_hazards: PASS: tb/programs/sample_hazards.hex matches golden_model.py (7 retirements).
+hz_fwd_operands: PASS: tb/programs/hz_fwd_operands.hex matches golden_model.py (19 retirements).
+hz_load_chain: PASS: tb/programs/hz_load_chain.hex matches golden_model.py (22 retirements).
+hz_loaduse_jalr: PASS: tb/programs/hz_loaduse_jalr.hex matches golden_model.py (5 retirements).
+hz_x0_dest: PASS: tb/programs/hz_x0_dest.hex matches golden_model.py (10 retirements).
+branch_edges: PASS: tb/programs/branch_edges.hex matches golden_model.py (29 retirements).
+branch_loops: PASS: tb/programs/branch_loops.hex matches golden_model.py (139 retirements).
+exc_vs_branch: PASS: tb/programs/exc_vs_branch.hex matches golden_model.py (17 retirements, 4 trap(s) che
+exc_older_store: PASS: tb/programs/exc_older_store.hex matches golden_model.py (5 retirements, 1 trap(s) ch
+exc_wrongpath: PASS: tb/programs/exc_wrongpath.hex matches golden_model.py (2 retirements, 1 counter expe
+cache_subword_lanes: PASS: tb/programs/cache_subword_lanes.hex matches golden_model.py (31 retirements).
+mem_conflict: PASS: tb/programs/mem_conflict.hex matches golden_model.py (11 retirements, 5 counter expe
+mem_tlb_replace: PASS: tb/programs/mem_tlb_replace.hex matches golden_model.py (16 retirements, 7 counter e

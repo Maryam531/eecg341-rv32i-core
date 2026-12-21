@@ -1,0 +1,25 @@
+python3 sw/run_test.py tb/programs/exc_wrongpath.s --sim obj_dir/Vtb_core --max-cycles 3000 --trap-vector 0x100 --config default
+asm.py: assembled 11 instructions -> tb/programs/exc_wrongpath.hex
+golden_model: halted (EBREAK at PC=0x00000028)
+golden_model: 2 retirements written to golden_log.txt
+== Assembling tb/programs/exc_wrongpath.s -> tb/programs/exc_wrongpath.hex ==
+== Running RTL simulation on tb/programs/exc_wrongpath.hex ==
+tb_core: EBREAK retired at PC=0x00000028 after 18 cycles (tb/programs/exc_wrongpath.hex)
+- tb/tb_core.sv:88: Verilog $finish
+PERF cycles=19 retired=7 branches=4 taken=4 mispredicts=4 exceptions=0
+MEMORY cache_hits=0 cache_misses=0 tlb_hits=0 tlb_misses=0 page_walks=0
+METRICS CPI=2.714 cache_hit_rate_pct=0.00 tlb_hit_rate_pct=0.00
+COVERAGE fwd_a_exmem=1 fwd_a_memwb=0 fwd_b_exmem=1 fwd_b_memwb=0
+COVERAGE loaduse_stall=0 priority_both_match=0 x0_read_blocked=1
+COVERAGE_BR taken:  beq=4 bne=0 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BR ntaken: beq=0 bne=0 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BHT states: SNT=0 WNT=4 WT=0 ST=0
+COVERAGE_BHT trans: 00>01=0 01>00=0 01>10=4 10>01=0 10>11=0 11>10=0 00>00=0 11>11=0
+COVERAGE_BTB hit=0 miss=4  PRED correct=0 wrong=4
+COVERAGE_EX ecall=0 illegal=0 load_misaligned=0 store_misaligned=0 jump_misaligned=0 branch_misaligned=0
+COVERAGE_MEM stall_cycles=0 page_faults=0 load_pf=0 store_pf=0 trap_with_older_inflight=0 trap_mem_with_younger_in_ex=0
+COVERAGE_MMU walk_ok=0 fault_invalid=0 fault_perm_walk=0 fault_perm_tlbhit=0 load_faults=0 store_faults=0 alias_cache_reqs=0 cache_wait_cycles=0
+COVERAGE_TLB refills=0 replacements=0 perm_faults=0 entries=4
+COVERAGE_CACHE read_hit=0 write_hit=0 read_miss=0 write_miss=0 replacements=0 line_fills=0 way1_hits=0
+== Running golden model on tb/programs/exc_wrongpath.hex ==
+PASS: tb/programs/exc_wrongpath.hex matches golden_model.py (2 retirements, 1 counter expectation(s) met).

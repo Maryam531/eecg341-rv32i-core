@@ -1,0 +1,25 @@
+python3 sw/run_test.py tb/programs/hz_load_chain.s --sim obj_dir/Vtb_core --max-cycles 3000 --trap-vector 0x100 --config default
+asm.py: assembled 26 instructions -> tb/programs/hz_load_chain.hex
+golden_model: halted (EBREAK at PC=0x00000064)
+golden_model: 22 retirements written to golden_log.txt
+== Assembling tb/programs/hz_load_chain.s -> tb/programs/hz_load_chain.hex ==
+== Running RTL simulation on tb/programs/hz_load_chain.hex ==
+tb_core: EBREAK retired at PC=0x00000064 after 40 cycles (tb/programs/hz_load_chain.hex)
+- tb/tb_core.sv:88: Verilog $finish
+PERF cycles=41 retired=26 branches=0 taken=0 mispredicts=0 exceptions=0
+MEMORY cache_hits=11 cache_misses=1 tlb_hits=11 tlb_misses=1 page_walks=1
+METRICS CPI=1.577 cache_hit_rate_pct=91.67 tlb_hit_rate_pct=91.67
+COVERAGE fwd_a_exmem=1 fwd_a_memwb=5 fwd_b_exmem=3 fwd_b_memwb=4
+COVERAGE loaduse_stall=5 priority_both_match=1 x0_read_blocked=4
+COVERAGE_BR taken:  beq=0 bne=0 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BR ntaken: beq=0 bne=0 blt=0 bge=0 bltu=0 bgeu=0
+COVERAGE_BHT states: SNT=0 WNT=0 WT=0 ST=0
+COVERAGE_BHT trans: 00>01=0 01>00=0 01>10=0 10>01=0 10>11=0 11>10=0 00>00=0 11>11=0
+COVERAGE_BTB hit=0 miss=0  PRED correct=0 wrong=0
+COVERAGE_EX ecall=0 illegal=0 load_misaligned=0 store_misaligned=0 jump_misaligned=0 branch_misaligned=0
+COVERAGE_MEM stall_cycles=6 page_faults=0 load_pf=0 store_pf=0 trap_with_older_inflight=0 trap_mem_with_younger_in_ex=0
+COVERAGE_MMU walk_ok=1 fault_invalid=0 fault_perm_walk=0 fault_perm_tlbhit=0 load_faults=0 store_faults=0 alias_cache_reqs=0 cache_wait_cycles=4
+COVERAGE_TLB refills=1 replacements=0 perm_faults=0 entries=4
+COVERAGE_CACHE read_hit=8 write_hit=3 read_miss=0 write_miss=1 replacements=0 line_fills=1 way1_hits=0
+== Running golden model on tb/programs/hz_load_chain.hex ==
+PASS: tb/programs/hz_load_chain.hex matches golden_model.py (22 retirements).

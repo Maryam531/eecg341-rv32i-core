@@ -1,0 +1,109 @@
+nohup: ignoring input
+python3 sw/regress.py
+
+== Regression summary ==
+  default  directed 50/50   random 60/60
+  2way     directed 50/50   random 60/60
+  tlb8     directed 50/50   random 60/60
+
+== CPI with vs. without memory hierarchy ==
+| Program | Retired | Cycles (ideal) | Cycles (TLB+cache) | CPI ideal | CPI hierarchy | Slowdown | Cache hit % | TLB hit % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| phase0_basic.s | 24 | 28 | 34 | 1.167 | 1.417 | 1.21x | 75.0 | 75.0 |
+| sample_hazards.s | 8 | 13 | 19 | 1.625 | 2.375 | 1.46x | 50.0 | 50.0 |
+| mem_basic.s | 13 | 17 | 28 | 1.308 | 2.154 | 1.65x | 77.8 | 88.9 |
+| mem_locality.s | 147 | 165 | 174 | 1.122 | 1.184 | 1.05x | 93.8 | 96.9 |
+| mem_conflict.s | 12 | 16 | 51 | 1.333 | 4.250 | 3.19x | 0.0 | 87.5 |
+| mem_tlb_replace.s | 17 | 21 | 60 | 1.235 | 3.529 | 2.86x | 11.1 | 22.2 |
+
+
+
+== Verilator coverage (merged over all runs) ==
+== Verilator user cover points (336 runs merged) ==
+  [HIT ] TOP.tb_core.dut.c_bht_flip                       core_top.sv:975   hits=380
+  [HIT ] TOP.tb_core.dut.c_bht_sat_ntaken                 core_top.sv:973   hits=144
+  [HIT ] TOP.tb_core.dut.c_bht_sat_taken                  core_top.sv:971   hits=465
+  [HIT ] TOP.tb_core.dut.c_br_beq_ntaken                  core_top.sv:947   hits=336
+  [HIT ] TOP.tb_core.dut.c_br_beq_taken                   core_top.sv:945   hits=165
+  [HIT ] TOP.tb_core.dut.c_br_bge_ntaken                  core_top.sv:959   hits=48
+  [HIT ] TOP.tb_core.dut.c_br_bge_taken                   core_top.sv:957   hits=51
+  [HIT ] TOP.tb_core.dut.c_br_bgeu_ntaken                 core_top.sv:967   hits=36
+  [HIT ] TOP.tb_core.dut.c_br_bgeu_taken                  core_top.sv:965   hits=36
+  [HIT ] TOP.tb_core.dut.c_br_blt_ntaken                  core_top.sv:955   hits=72
+  [HIT ] TOP.tb_core.dut.c_br_blt_taken                   core_top.sv:953   hits=45
+  [HIT ] TOP.tb_core.dut.c_br_bltu_ntaken                 core_top.sv:963   hits=36
+  [HIT ] TOP.tb_core.dut.c_br_bltu_taken                  core_top.sv:961   hits=27
+  [HIT ] TOP.tb_core.dut.c_br_bne_ntaken                  core_top.sv:951   hits=110
+  [HIT ] TOP.tb_core.dut.c_br_bne_taken                   core_top.sv:949   hits=610
+  [HIT ] TOP.tb_core.dut.c_branch_back2back               core_top.sv:979   hits=54
+  [HIT ] TOP.tb_core.dut.c_btb_hit                        core_top.sv:977   hits=955
+  [HIT ] TOP.tb_core.dut.c_exc_after_mispredict           core_top.sv:992   hits=45
+  [HIT ] TOP.tb_core.dut.c_exc_branch_misal               core_top.sv:987   hits=48
+  [HIT ] TOP.tb_core.dut.c_exc_ecall                      core_top.sv:982   hits=60
+  [HIT ] TOP.tb_core.dut.c_exc_handler_fetch              core_top.sv:996   hits=267
+  [HIT ] TOP.tb_core.dut.c_exc_illegal                    core_top.sv:983   hits=48
+  [HIT ] TOP.tb_core.dut.c_exc_jump_misal                 core_top.sv:986   hits=24
+  [HIT ] TOP.tb_core.dut.c_exc_load_misal                 core_top.sv:984   hits=21
+  [HIT ] TOP.tb_core.dut.c_exc_load_pf                    core_top.sv:988   hits=21
+  [HIT ] TOP.tb_core.dut.c_exc_mem_younger_in_ex          core_top.sv:991   hits=45
+  [HIT ] TOP.tb_core.dut.c_exc_older_inflight             core_top.sv:990   hits=150
+  [HIT ] TOP.tb_core.dut.c_exc_store_misal                core_top.sv:985   hits=18
+  [HIT ] TOP.tb_core.dut.c_exc_store_pf                   core_top.sv:989   hits=27
+  [HIT ] TOP.tb_core.dut.c_exc_two_traps_close            core_top.sv:994   hits=24
+  [HIT ] TOP.tb_core.dut.c_fwd_a_exmem                    core_top.sv:927   hits=1842
+  [HIT ] TOP.tb_core.dut.c_fwd_a_memwb                    core_top.sv:928   hits=485
+  [HIT ] TOP.tb_core.dut.c_fwd_b_exmem                    core_top.sv:929   hits=640
+  [HIT ] TOP.tb_core.dut.c_fwd_b_memwb                    core_top.sv:930   hits=385
+  [HIT ] TOP.tb_core.dut.c_fwd_priority                   core_top.sv:931   hits=36
+  [HIT ] TOP.tb_core.dut.c_jump_redirect                  core_top.sv:978   hits=66
+  [HIT ] TOP.tb_core.dut.c_loaduse_stall                  core_top.sv:935   hits=145
+  [HIT ] TOP.tb_core.dut.c_loaduse_then_fwd               core_top.sv:936   hits=64
+  [HIT ] TOP.tb_core.dut.c_long_memstall                  core_top.sv:1003  hits=1150
+  [HIT ] TOP.tb_core.dut.c_memstall_with_loaduse          core_top.sv:942   hits=225
+  [HIT ] TOP.tb_core.dut.c_mispredict                     core_top.sv:969   hits=574
+  [HIT ] TOP.tb_core.dut.c_pred_correct                   core_top.sv:970   hits=998
+  [HIT ] TOP.tb_core.dut.c_retire                         core_top.sv:999   hits=14951
+  [HIT ] TOP.tb_core.dut.c_retire_after_memstall          core_top.sv:1001  hits=1121
+  [HIT ] TOP.tb_core.dut.c_retire_back2back               core_top.sv:1000  hits=12597
+  [HIT ] TOP.tb_core.dut.c_x0_dest_blocked                core_top.sv:938   hits=3431
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_abort_in_flight mem_stage.sv:391   hits=48
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_alias_access    mem_stage.sv:387   hits=440
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_back2back_mem   mem_stage.sv:389   hits=220
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_fast_load_hit   mem_stage.sv:367   hits=333
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_fast_store_hit  mem_stage.sv:369   hits=112
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_fault_invalid   mem_stage.sv:381   hits=33
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_fault_perm_tlbhit mem_stage.sv:385   hits=6
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_fault_perm_walk mem_stage.sv:383   hits=9
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_miss_complete   mem_stage.sv:377   hits=1110
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_miss_complete_store mem_stage.sv:379   hits=507
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_tlbhit_cachemiss mem_stage.sv:371   hits=467
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_walk_cache_hit  mem_stage.sv:373   hits=11
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.c_walk_cache_miss mem_stage.sv:375   hits=643
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_fill_done_load cache.sv:372   hits=603
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_fill_done_store cache.sv:374   hits=507
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_miss_then_hit cache.sv:378   hits=148
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_read_hit cache.sv:362   hits=342
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_read_miss cache.sv:366   hits=603
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_replacement cache.sv:370   hits=172
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_subword_load cache.sv:382   hits=89
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_subword_store cache.sv:384   hits=63
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_way1_hit cache.sv:380   hits=6
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_write_hit cache.sv:364   hits=114
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_write_miss cache.sv:368   hits=507
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.dcache_inst.c_write_through cache.sv:376   hits=507
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.tlb_inst.c_tlb_fifo_wrap tlb.sv:174   hits=56
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.tlb_inst.c_tlb_hit tlb.sv:169   hits=918
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.tlb_inst.c_tlb_miss tlb.sv:170   hits=696
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.tlb_inst.c_tlb_perm_fault tlb.sv:176   hits=6
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.tlb_inst.c_tlb_refill tlb.sv:171   hits=654
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.tlb_inst.c_tlb_replace tlb.sv:172   hits=26
+  [HIT ] TOP.tb_core.dut.mem_stage_inst.tlb_inst.c_tlb_write_hit tlb.sv:177   hits=337
+
+cover points: 78/78 hit
+
+== verilator_coverage: line/toggle coverage of the merged runs ==
+Total coverage (1121/1306) 85.00%
+See lines with '%00' in logs/cov/annotated
+annotated sources (lines marked %00 were never executed) -> logs/cov/annotated/
+
+REGRESSION PASSED
