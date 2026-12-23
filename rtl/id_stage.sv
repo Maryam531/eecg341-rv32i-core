@@ -145,6 +145,7 @@ module id_stage import rv32i_pkg::*; (
 
       7'b0110111: begin // LUI
         ctrl.reg_write = 1'b1;
+        ctrl.opa_sel   = OP_A_PC;
         ctrl.opb_sel   = OP_B_IMM;
         ctrl.alu_op    = ALU_LUI;
         ctrl.wb_sel    = WB_ALU;
@@ -164,6 +165,7 @@ module id_stage import rv32i_pkg::*; (
         ctrl.reg_write = 1'b1;
         ctrl.is_jump   = 1'b1;
         ctrl.opa_sel   = OP_A_PC;
+        ctrl.opb_sel   = OP_B_IMM;
         ctrl.wb_sel    = WB_PC4;
         imm = imm_j;
       end

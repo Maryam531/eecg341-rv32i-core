@@ -6,6 +6,9 @@ module hazard_unit import rv32i_pkg::*; (
     input  logic [4:0] idex_rs2_addr,
     input  logic [4:0] idex_rd_addr,
     input  logic       idex_mem_read,
+    input  opa_sel_e   idex_opa_sel,
+    input  opb_sel_e   idex_opb_sel,
+    input  logic       idex_mem_write,
 
     input  logic [4:0] exmem_rd_addr,
     input  logic       exmem_reg_write,
@@ -20,11 +23,19 @@ module hazard_unit import rv32i_pkg::*; (
     output logic       bubble_ex
 );
 
+  // uses_rs1: true for every opcode except LUI/AUIPC (opa_sel = PC), since
+  // opa_sel defaults to OP_A_RS1 for R-type/I-type/loads/stores/JALR/branches.
+  // uses_rs2: true for R-type and branches (opb_sel = RS2), and for stores,
+  // which read rs2 as store data even though opb_sel = IMM for the address.
+  logic uses_rs1, uses_rs2;
+  assign uses_rs1 = (idex_opa_sel == OP_A_RS1);
+  assign uses_rs2 = (idex_opb_sel == OP_B_RS2) || idex_mem_write;
+
   // Forwarding A: EX/MEM (01) has priority over MEM/WB (10)
   always_comb begin
-    if (exmem_reg_write && (exmem_rd_addr != 5'd0) && (exmem_rd_addr == idex_rs1_addr))
+    if (uses_rs1 && exmem_reg_write && (exmem_rd_addr != 5'd0) && (exmem_rd_addr == idex_rs1_addr))
       fwd_a_sel = 2'b01;
-    else if (memwb_reg_write && (memwb_rd_addr != 5'd0) && (memwb_rd_addr == idex_rs1_addr))
+    else if (uses_rs1 && memwb_reg_write && (memwb_rd_addr != 5'd0) && (memwb_rd_addr == idex_rs1_addr))
       fwd_a_sel = 2'b10;
     else
       fwd_a_sel = 2'b00;
@@ -32,9 +43,9 @@ module hazard_unit import rv32i_pkg::*; (
 
   // Forwarding B
   always_comb begin
-    if (exmem_reg_write && (exmem_rd_addr != 5'd0) && (exmem_rd_addr == idex_rs2_addr))
+    if (uses_rs2 && exmem_reg_write && (exmem_rd_addr != 5'd0) && (exmem_rd_addr == idex_rs2_addr))
       fwd_b_sel = 2'b01;
-    else if (memwb_reg_write && (memwb_rd_addr != 5'd0) && (memwb_rd_addr == idex_rs2_addr))
+    else if (uses_rs2 && memwb_reg_write && (memwb_rd_addr != 5'd0) && (memwb_rd_addr == idex_rs2_addr))
       fwd_b_sel = 2'b10;
     else
       fwd_b_sel = 2'b00;
