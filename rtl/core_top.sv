@@ -471,6 +471,9 @@ module core_top import rv32i_pkg::*; (
       .idex_rs2_addr  (idex_rs2_addr_q),
       .idex_rd_addr   (idex_rd_addr_q),
       .idex_mem_read  (idex_valid_q && idex_ctrl_q.mem_read),
+      .idex_opa_sel   (idex_ctrl_q.opa_sel),
+      .idex_opb_sel   (idex_ctrl_q.opb_sel),
+      .idex_mem_write (idex_valid_q && idex_ctrl_q.mem_write),
       .exmem_rd_addr  (exmem_rd_addr_q),
       .exmem_reg_write(exmem_valid_q && exmem_ctrl_q.reg_write),
       .memwb_rd_addr  (memwb_rd_addr_q),
@@ -500,6 +503,7 @@ module core_top import rv32i_pkg::*; (
   logic prev_exception_q;
   int   cov_fwd_a_exmem, cov_fwd_a_memwb, cov_fwd_b_exmem, cov_fwd_b_memwb;
   int   cov_loaduse_stall, cov_priority_both, cov_x0_src;
+  logic a4_uses_rs1, a4_uses_rs2;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -542,11 +546,18 @@ module core_top import rv32i_pkg::*; (
                                      memwb_rd_addr_q == idex_rs2_addr_q))
         else $error("A3: bad MEM/WB forward on B");
 
+      // (gates added for A4: an address match is only a real hazard if
+      // the consumer actually reads that operand)
+      /* verilator lint_off BLKSEQ */
+      a4_uses_rs1 = (idex_ctrl_q.opa_sel == OP_A_RS1);
+      a4_uses_rs2 = (idex_ctrl_q.opb_sel == OP_B_RS2) || idex_ctrl_q.mem_write;
+      /* verilator lint_on BLKSEQ */
+
       // A4: EX/MEM has priority over MEM/WB
-      assert (!(exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0 &&
+      assert (!(a4_uses_rs1 && exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0 &&
                 exmem_rd_addr_q == idex_rs1_addr_q) || fwd_a_sel == 2'b01)
         else $error("A4: priority violated on A");
-      assert (!(exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0 &&
+      assert (!(a4_uses_rs2 && exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0 &&
                 exmem_rd_addr_q == idex_rs2_addr_q) || fwd_b_sel == 2'b01)
         else $error("A4: priority violated on B");
 
